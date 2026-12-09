@@ -1,4 +1,3 @@
-
 import argparse
 import json
 import math
@@ -638,6 +637,16 @@ def verify(
         reasons.extend(scan_reasons)
         reasons.extend(sale_reasons)
 
+        # Append expiry and recall checks before computing the final verdict
+        if pack["expiry_date"] < date.today():
+            reasons.append("Medicine batch has expired.")
+
+        if (
+            pack["qc_status"] == "RECALLED"
+            or pack["status"] == "RECALLED"
+        ):
+            reasons.append("Medicine batch or pack has been recalled.")
+
         if reasons:
             if any(
                 reason.startswith(
@@ -659,15 +668,6 @@ def verify(
                 verdict = "SUSPICIOUS"
         else:
             verdict = "GENUINE"
-
-        if pack["expiry_date"] < date.today():
-            reasons.append("Medicine batch has expired.")
-
-        if (
-            pack["qc_status"] == "RECALLED"
-            or pack["status"] == "RECALLED"
-        ):
-            reasons.append("Medicine batch or pack has been recalled.")
 
         route = get_route(cursor, serial_no)
 

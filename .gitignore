@@ -1,4 +1,3 @@
-
 # Mac system files
 .DS_Store
 
@@ -20,14 +19,16 @@ venv/
 .vscode/
 .idea/
 
-#session files
+# Session files
 sessions/rough.sql
 sessions/rough.txt
 sessions/09_create_demo_users_output.txt
 sessions/08_index_demo_output.txt
 sessions/10_login_verification_output.txt
 sessions/11_test_database_setup_output.txt
+sessions/13_stage0_inspection_output.txt
+sessions/14_create_distributor_user_output.txt
 
-
-
+# Tamper demo backups
 gui/tamper_backup.json
+api/tamper_backup.json
