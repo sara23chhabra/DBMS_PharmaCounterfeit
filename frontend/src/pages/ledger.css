@@ -1,0 +1,25 @@
+.ledger-head { margin-bottom: 22px; }
+.pack-card { display: grid; grid-template-columns: minmax(240px, auto) 1fr; gap: 18px 36px; padding: 20px 22px; margin: 16px 0 22px; }
+.pack-id { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.pack-id .serial { font-size: 1.7rem; font-weight: 600; letter-spacing: 0.04em; }
+.pack-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 24px; margin: 0; align-content: center; }
+.pack-facts dt { color: var(--ink-2); font-size: 0.84rem; }
+.pack-facts dd { margin: 2px 0 0; font-weight: 700; }
+
+.stepper { list-style: none; margin: 0 0 26px; padding: 0; display: flex; gap: 0; overflow-x: auto; }
+.stepper li { position: relative; flex: 1 0 150px; display: flex; flex-direction: column; gap: 2px; padding: 0 14px 0 0; }
+.stepper li::after { content: ""; position: absolute; top: 14px; left: 34px; right: 6px; height: 2px; background: var(--teal); }
+.stepper li:last-child::after { display: none; }
+.step-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 0.85rem;
+  background: var(--teal); color: #fff; margin-bottom: 6px; }
+.stepper li.current .step-dot { box-shadow: 0 0 0 5px var(--teal-soft); }
+.stepper li.pending .step-dot { background: var(--amber); }
+.stepper li.bad .step-dot { background: var(--stamp); }
+.step-label { font-weight: 700; font-size: 0.95rem; }
+.step-meta { font-size: 0.8rem; color: var(--ink-2); }
+
+.chain-head { display: flex; align-items: baseline; gap: 14px; margin: 6px 0 8px; flex-wrap: wrap; }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+.pager .muted { margin-right: auto; }
+
+@media (max-width: 760px) { .pack-card { grid-template-columns: 1fr; } }

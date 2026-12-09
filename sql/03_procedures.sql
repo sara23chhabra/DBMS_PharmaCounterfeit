@@ -364,7 +364,8 @@ END $$
 --     a real pack, not on this list   -> flag EXTRA_SERIAL (the pack does not move)
 --   Each listed pack that was not scanned -> flag MISSING_PACK.
 --   Status becomes RECEIVED if everything matched, otherwise PARTIAL.
---   Refuses: SHIPMENT_NOT_FOUND, NOT_IN_TRANSIT.
+--   Refuses: SHIPMENT_NOT_FOUND, NOT_YOUR_ACCOUNT, WRONG_SENDER_TYPE (a distributor
+--   may only receive from a manufacturer), NOT_IN_TRANSIT.
 --   Returns one row: status and the four counts.
 -- ---------------------------------------------------------------------
 DROP PROCEDURE IF EXISTS receive_shipment $$
@@ -372,14 +373,17 @@ CREATE PROCEDURE receive_shipment(
   IN p_shipment_id  INT UNSIGNED,
   IN p_serials      TEXT)
 BEGIN
-  DECLARE v_link      INT UNSIGNED;
-  DECLARE v_status    VARCHAR(12);
-  DECLARE v_before    BIGINT UNSIGNED;
-  DECLARE v_now       DATETIME DEFAULT NOW();
-  DECLARE v_received  INT DEFAULT 0;
-  DECLARE v_missing   INT DEFAULT 0;
-  DECLARE v_unknown   INT DEFAULT 0;
-  DECLARE v_extra     INT DEFAULT 0;
+  DECLARE v_link       INT UNSIGNED;
+  DECLARE v_status     VARCHAR(12);
+  DECLARE v_to_id      INT UNSIGNED;
+  DECLARE v_from_type  VARCHAR(20);
+  DECLARE v_to_type    VARCHAR(20);
+  DECLARE v_before     BIGINT UNSIGNED;
+  DECLARE v_now        DATETIME DEFAULT NOW();
+  DECLARE v_received   INT DEFAULT 0;
+  DECLARE v_missing    INT DEFAULT 0;
+  DECLARE v_unknown    INT DEFAULT 0;
+  DECLARE v_extra      INT DEFAULT 0;
 
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
@@ -394,10 +398,25 @@ BEGIN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'SHIPMENT_NOT_FOUND: No shipment with this ID';
   END IF;
-  IF caller_participant_id() IS NOT NULL AND caller_participant_id() <> (SELECT to_participant FROM link WHERE link_id = v_link) THEN
+
+  SELECT l.to_participant, pf.participant_type, pt.participant_type
+    INTO v_to_id, v_from_type, v_to_type
+  FROM link l
+  JOIN participant pf ON pf.participant_id = l.from_participant
+  JOIN participant pt ON pt.participant_id = l.to_participant
+  WHERE l.link_id = v_link;
+
+  IF caller_participant_id() IS NOT NULL AND caller_participant_id() <> v_to_id THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'NOT_YOUR_ACCOUNT: A participant login can act only for its own participant ID';
   END IF;
+
+  -- Explicit check: a distributor may only receive shipments sent by a MANUFACTURER
+  IF v_to_type = 'DISTRIBUTOR' AND v_from_type <> 'MANUFACTURER' THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'WRONG_SENDER_TYPE: A distributor can only receive shipments from a MANUFACTURER';
+  END IF;
+
   IF v_status <> 'DISPATCHED' THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'NOT_IN_TRANSIT: This shipment has already been received';
@@ -411,7 +430,7 @@ BEGIN
                   '$[*]' COLUMNS (s VARCHAR(20) PATH '$')) AS j
   WHERE j.s IS NOT NULL AND j.s <> '';
 
-  -- Serials that get a RECEIVED event: listed ones and unknown ones.
+  -- Serials that get a RECEIVED event: listed ones and unknown ones
   DROP TEMPORARY TABLE IF EXISTS tmp_receive;
   CREATE TEMPORARY TABLE tmp_receive (serial_no VARCHAR(20) PRIMARY KEY);
   INSERT INTO tmp_receive (serial_no)
@@ -434,7 +453,7 @@ BEGIN
   INSERT INTO trace_event (serial_no, event_type, shipment_id, event_time)
   SELECT serial_no, 'RECEIVED', p_shipment_id, v_now FROM tmp_receive;
 
-  -- Listed but not scanned (points to the pack's DISPATCHED event)
+  -- Listed but not scanned
   INSERT INTO anomaly_flag (rule_code, serial_no, shipment_id, link_id, event_id, severity, detected_at)
   SELECT 'MISSING_PACK', si.serial_no, p_shipment_id, v_link,
          (SELECT MAX(e.event_id) FROM trace_event e
@@ -446,7 +465,7 @@ BEGIN
   WHERE si.shipment_id = p_shipment_id AND t.serial_no IS NULL;
   SET v_missing = ROW_COUNT();
 
-  -- Scanned but not a registered pack (points to the RECEIVED event just written)
+  -- Scanned but not a registered pack
   INSERT INTO anomaly_flag (rule_code, serial_no, shipment_id, link_id, event_id, severity, detected_at)
   SELECT 'UNKNOWN_SERIAL', e.serial_no, p_shipment_id, v_link, e.event_id, 'CRITICAL', v_now
   FROM trace_event e

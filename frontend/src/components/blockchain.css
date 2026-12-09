@@ -1,0 +1,50 @@
+/* The ledger as a strip of perforated label tickets. */
+.chain { display: flex; align-items: stretch; overflow-x: auto; padding: 8px 4px 18px; scroll-snap-type: x proximity; }
+.chain-item { display: flex; align-items: center; flex: 0 0 auto; scroll-snap-align: start; }
+
+.ticket {
+  position: relative; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  width: 236px; min-height: 176px; padding: 14px 16px 12px 22px;
+  background: var(--card); border: 1px solid var(--rule); border-radius: var(--r-m);
+  display: flex; flex-direction: column; gap: 6px;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+/* punched holes down the left edge, like a label on tear-off tape */
+.ticket::before {
+  content: ""; position: absolute; left: 7px; top: 12px; bottom: 12px; width: 6px;
+  background: radial-gradient(circle, var(--paper) 2.6px, transparent 3px) 0 0 / 6px 12px repeat-y;
+}
+.ticket:hover { border-color: var(--teal); }
+.ticket.selected { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
+.ticket.bad { border-color: var(--stamp); background: #fff7f6; box-shadow: 0 0 0 3px var(--stamp-soft); animation: shake 0.5s ease-out 1; }
+.ticket.pending { cursor: default; border-style: dashed; border-color: var(--amber); background: transparent; }
+.ticket.pending .ticket-type { color: var(--amber); }
+.ticket-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ticket-type { font-family: var(--font-head); font-weight: 700; font-size: 1rem; }
+.ticket-title { font-weight: 700; }
+.ticket-index { font-family: var(--font-code); font-size: 0.82rem; color: var(--ink-2); }
+.ticket-meta { font-size: 0.84rem; color: var(--ink-2); }
+.ticket-hashes { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 4px 0 0; font-size: 0.8rem; }
+.ticket-hashes dt { color: var(--ink-3); }
+.ticket-hashes dd { margin: 0; }
+.ticket.bad .ticket-hashes dd:first-of-type { color: var(--stamp); }
+.ticket-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--ink-2); }
+
+/* hash link between two tickets: a perforated seam */
+.link { position: relative; width: 64px; height: 44px; flex: 0 0 auto; display: flex; align-items: center; }
+.link .perf { width: 100%; height: 0; border-top: 3px dotted var(--teal); }
+.link.pending .perf { border-top-color: var(--amber); border-top-style: dashed; }
+.link .gap-label, .link .tear-label {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px;
+  font-size: 0.72rem; white-space: nowrap; color: var(--ink-3);
+}
+.link .tear-label { color: var(--stamp); font-weight: 700; }
+.link.broken .perf {
+  border-top: none; height: 14px;
+  background:
+    linear-gradient(135deg, transparent 45%, var(--stamp) 45%, var(--stamp) 55%, transparent 55%) left center / 50% 100% no-repeat,
+    linear-gradient(45deg, transparent 45%, var(--stamp) 45%, var(--stamp) 55%, transparent 55%) right center / 50% 100% no-repeat;
+  animation: tear 0.6s ease-out 1;
+}
+@keyframes tear { from { transform: scaleX(0.2); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }

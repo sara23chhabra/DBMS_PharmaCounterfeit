@@ -388,14 +388,24 @@ def seal_ledger_now() -> dict[str, Any]:
 
 @router.get("/latest-pack")
 def get_latest_demo_pack() -> dict[str, Any]:
-    # Deterministic selection: latest MANUFACTURED trace_event by event_time DESC, event_id DESC
+    # Deterministic selection: take the most recently manufactured batch, then the pack of that
+    # batch with the most recent event of any type (event_time DESC, event_id DESC). Packs of one
+    # batch share the same MANUFACTURED time, so this follows the pack that was actually moved
+    # (dispatched, received, sold) instead of an untouched sibling.
     with system_cursor(dictionary=True) as (_conn, cur):
         cur.execute(
             """
             SELECT te.serial_no, te.event_id, te.event_time
             FROM trace_event te
             JOIN pack pk ON pk.serial_no = te.serial_no
-            WHERE te.event_type = 'MANUFACTURED'
+            WHERE pk.batch_id = (
+                SELECT pk2.batch_id
+                FROM trace_event t2
+                JOIN pack pk2 ON pk2.serial_no = t2.serial_no
+                WHERE t2.event_type = 'MANUFACTURED'
+                ORDER BY t2.event_time DESC, t2.event_id DESC
+                LIMIT 1
+            )
             ORDER BY te.event_time DESC, te.event_id DESC
             LIMIT 1
             """
@@ -405,7 +415,7 @@ def get_latest_demo_pack() -> dict[str, Any]:
         raise APIError(404, "NO_PACKS_AVAILABLE", "No manufactured packs exist in the database yet.")
 
     result = _build_pack_ledger_response(row["serial_no"])
-    result["selection_rule"] = "latest MANUFACTURED trace_event (event_time DESC, event_id DESC)"
+    result["selection_rule"] = "latest manufactured batch, then its pack with the most recent event (event_time DESC, event_id DESC)"
     return result
 
 
