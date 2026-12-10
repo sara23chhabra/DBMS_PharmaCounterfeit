@@ -38,7 +38,7 @@ export default function Verify() {
   const check = useMutation({
     mutationFn: async (s: string): Promise<Result> => {
       const [v, integrity] = await Promise.all([
-        verifyApi.verify(s, city || undefined),
+        verifyApi.verify(s, city),
         integrityApi.status().catch(() => null),
         sleep(1500), // long enough to show the checking sequence
       ]);
@@ -52,10 +52,11 @@ export default function Verify() {
   });
   const value = serial.trim().toUpperCase();
   const invalid = !PACK_RE.test(value);
+  const noCity = !city;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (invalid) return;
+    if (invalid || noCity) return;
     params.set("pack", value);
     setParams(params, { replace: true });
     check.mutate(value);
@@ -68,9 +69,9 @@ export default function Verify() {
         <div className="relative mx-auto max-w-[1100px] px-6 pb-9 pt-12">
           <h1 className="display text-[clamp(40px,5vw,60px)] leading-none text-cadet">Check your medicine</h1>
           <p className="mt-3 max-w-[56ch] text-[16px] text-coffee">
-            Type the Pack ID printed on the pack. We show where it has been, and whether its record was ever changed.
+            Type the Pack ID printed on the pack and choose your city. We show where it has been, where it was sold, and whether its record was ever changed.
           </p>
-          <form onSubmit={submit} noValidate className="mt-7 grid gap-3 md:grid-cols-[1fr_220px_auto] md:items-end">
+          <form onSubmit={submit} noValidate className="mt-7 grid gap-3 md:grid-cols-[1fr_220px_auto] md:items-start">
             <div>
               <label htmlFor="pack" className="mb-1.5 block text-[13px] font-bold text-coffee">Pack ID</label>
               <input id="pack" value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} autoComplete="off" spellCheck={false}
@@ -81,12 +82,14 @@ export default function Verify() {
                 {touched && invalid ? "A Pack ID is 4 to 20 letters and digits, with no spaces." : "Letters and digits only. Pasting works too."}
               </p>
             </div>
-            <div className="md:pb-[26px]">
-              <label className="mb-1.5 block text-[13px] font-bold text-coffee">Your city (optional)</label>
-              <Select tone="light" value={city} onValueChange={setCity} placeholder="Not given" className="h-14 rounded-xl border-2"
+            <div>
+              <label htmlFor="city" className="mb-1.5 block text-[13px] font-bold text-coffee">Your city</label>
+              <Select id="city" tone="light" value={city} onValueChange={setCity} placeholder="Choose your city"
+                className={cn("h-14 rounded-xl border-2", touched && noCity && "border-mortuum")}
                 options={(cities.data ?? []).map((c) => ({ value: c, label: c }))} />
+              {touched && noCity && <p className="mt-1 text-[12.5px] font-semibold text-mortuum">Choose the city you are in.</p>}
             </div>
-            <div className="md:pb-[26px]">
+            <div className="md:pt-[26px]">
               <Button type="submit" size="lg" variant="light" className="h-14 w-full px-8 text-[16px]" busy={check.isPending}>Check pack</Button>
             </div>
           </form>
@@ -204,8 +207,10 @@ function pinpoint(v: VerifyResponse, integrity: IntegrityReport | null): Flag[] 
     }
   });
   const soldIdx = t.findIndex((s) => s.event_type === "SOLD");
-  if (/previous SOLD|already sold|sold more than once|duplicate sale/i.test(text) && soldIdx >= 0) {
-    flags.push({ index: soldIdx, kind: "duplicate", text: "This Pack ID was already sold once. Another check after the sale can mean a copied pack." });
+  if (soldIdx >= 0) {
+    v.verification.reasons
+      .filter((r) => /but is being checked in|already checked in .* after it was sold|previous SOLD/i.test(r))
+      .forEach((r) => flags.push({ index: soldIdx, kind: "duplicate", text: `${r} The same Pack ID far from where it was sold can mean a copied pack.` }));
   }
   return flags;
 }
@@ -244,6 +249,8 @@ function ResultView({ r }: { r: Result }) {
         </div>
       </div>
 
+      {v.sale && <SaleCard sale={v.sale} verdict={verdict} />}
+
       {tamperFlags.length > 0 && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }}
           className="flex gap-3 rounded-xl border-2 border-mortuum bg-mortuum px-5 py-4 text-parchment">
@@ -272,6 +279,28 @@ function ResultView({ r }: { r: Result }) {
           </div>
         </div>
       )}
+    </motion.div>
+  );
+}
+
+/** Where and when the pack was sold, so the buyer can recognise their own purchase. */
+function SaleCard({ sale, verdict }: { sale: NonNullable<VerifyResponse["sale"]>; verdict: Verdict }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
+      className="flex items-start gap-4 rounded-xl2 border border-coffee-light bg-tan-light/70 px-5 py-4">
+      <Sticker kind="RETAILER" size={64} />
+      <div className="min-w-0">
+        <div className="text-[13px] font-bold text-coffee">Sold to a customer</div>
+        <div className="display text-[24px] leading-tight text-cadet">
+          {sale.seller_name ?? "A registered pharmacy"}{sale.seller_city ? `, ${sale.seller_city}` : ""}
+        </div>
+        <div className="text-[14px] text-cadet">{fmtTime(sale.sold_at)}</div>
+        <p className="mt-1 max-w-[62ch] text-[14px] text-slate">
+          {verdict === "GENUINE"
+            ? "If you bought it there, at that time, this is your pack."
+            : "If you bought it there, at that time, this is your pack, but the same Pack ID has also been checked far from that pharmacy. Ask the pharmacist to confirm it."}
+        </p>
+      </div>
     </motion.div>
   );
 }

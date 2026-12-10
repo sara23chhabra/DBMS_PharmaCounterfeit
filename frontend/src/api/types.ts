@@ -462,7 +462,9 @@ export interface VerifyResponse {
     unsealed_events: number;
     warnings: string[];
   };
-  scan_info: { total_scans_recorded: number };
+  scan_info: { total_scans_recorded: number; checked_from_city?: string };
+  /** Where and when the pack was sold, so the buyer can recognise their own purchase. */
+  sale: { seller_id: number | null; seller_name: string | null; seller_city: string | null; sold_at: string } | null;
 }
 export interface Health { status: string; database: string; mysql: boolean; mongodb: boolean }
 

@@ -495,14 +495,138 @@ def check_scan_history(
     return reasons
 
 
-def check_previous_sale(sql_events):
-    for event in sql_events:
-        if event["event_type"] == "SOLD":
-            return [
-                "This serial has a previous SOLD event."
-            ]
+def get_city_coordinates(cursor, city):
+    """Average position of the participants in a city, used to place a consumer's check."""
+    if not city:
+        return None, None
 
-    return []
+    cursor.execute(
+        """
+        SELECT AVG(latitude) AS lat, AVG(longitude) AS lon
+        FROM participant
+        WHERE LOWER(city) = LOWER(%s) AND latitude IS NOT NULL
+        """,
+        (city.strip(),),
+    )
+    row = cursor.fetchone()
+
+    if not row or row["lat"] is None:
+        return None, None
+
+    return float(row["lat"]), float(row["lon"])
+
+
+def get_sale_info(cursor, sql_events):
+    """Where and when the pack was sold: the pharmacy that last received it, and the SOLD time."""
+    sold = None
+    seller_id = None
+
+    for event in sql_events:
+        if event["event_type"] == "RECEIVED":
+            seller_id = event["to_id"]
+        if event["event_type"] == "SOLD":
+            sold = event
+            break
+
+    if sold is None:
+        return None
+
+    seller = None
+    if seller_id is not None:
+        cursor.execute(
+            """
+            SELECT participant_id, name, city, latitude, longitude
+            FROM participant
+            WHERE participant_id = %s
+            """,
+            (seller_id,),
+        )
+        seller = cursor.fetchone()
+
+    return {
+        "event_id": sold["event_id"],
+        "sold_at": sold["event_time"],
+        "seller_id": seller["participant_id"] if seller else None,
+        "seller_name": seller["name"] if seller else None,
+        "seller_city": seller["city"] if seller else None,
+        "seller_lat": seller["latitude"] if seller else None,
+        "seller_lon": seller["longitude"] if seller else None,
+    }
+
+
+def _far_from_sale(sale, city, lat, lon):
+    """Distance in km from the selling pharmacy, or None when it cannot be told apart."""
+    if not city or not sale or not sale["seller_city"]:
+        return None
+
+    if city.strip().lower() == sale["seller_city"].strip().lower():
+        return 0.0
+
+    if None in (lat, lon, sale["seller_lat"], sale["seller_lon"]):
+        # Unknown position: a different city name is all we can go on
+        return float("inf")
+
+    return haversine_km(lat, lon, sale["seller_lat"], sale["seller_lon"])
+
+
+def check_after_sale(mongo_db, serial_no, sale, city, lat, lon):
+    """
+    A sold pack is expected to be checked by its buyer, near the pharmacy that
+    sold it. It looks like a copied Pack ID when it is checked far from that
+    pharmacy, or when an earlier check after the sale came from far away.
+    """
+    if sale is None:
+        return []
+
+    reasons = []
+    limit_km = 300
+
+    distance = _far_from_sale(sale, city, lat, lon)
+    if distance is not None and distance > limit_km:
+        if math.isinf(distance):
+            reasons.append(
+                f"This pack was sold in {sale['seller_city']}, "
+                f"but is being checked in {city.strip()}."
+            )
+        else:
+            reasons.append(
+                f"This pack was sold in {sale['seller_city']}, "
+                f"but is being checked in {city.strip()}, about {round(distance)} km away."
+            )
+
+    # Sale times are local MySQL times; scan times are stored in UTC
+    sold_at = to_datetime(sale["sold_at"])
+    if sold_at is not None and sold_at.tzinfo is None:
+        sold_at = sold_at.astimezone(timezone.utc).replace(tzinfo=None)
+
+    seen = set()
+    for scan in mongo_db["scan_logs"].find({"serial_no": serial_no}):
+        scanned_at = to_datetime(scan.get("scanned_at"))
+        if scanned_at is None or sold_at is None or scanned_at < sold_at:
+            continue
+
+        earlier_city = scan.get("city")
+        far = _far_from_sale(sale, earlier_city, scan.get("lat"), scan.get("lon"))
+        if far is not None and far > limit_km and earlier_city.lower() not in seen:
+            seen.add(earlier_city.lower())
+            reasons.append(
+                f"This Pack ID was already checked in {earlier_city} after it was sold "
+                f"in {sale['seller_city']}."
+            )
+
+    return reasons
+
+
+def public_sale_info(sale):
+    if sale is None:
+        return None
+
+    return {
+        "seller_id": sale["seller_id"],
+        "seller_name": sale["seller_name"],
+        "seller_city": sale["seller_city"],
+        "sold_at": sale["sold_at"],
+    }
 
 
 def get_route(cursor, serial_no):
@@ -557,6 +681,9 @@ def verify(
     try:
         cursor = connection.cursor(dictionary=True)
 
+        if city and (lat is None or lon is None):
+            lat, lon = get_city_coordinates(cursor, city)
+
         pack = get_pack_details(cursor, serial_no)
 
         if pack is None:
@@ -581,6 +708,7 @@ def verify(
                 "verdict": verdict,
                 "reasons": reasons,
                 "route": [],
+                "sale": None,
             }
 
         reasons = []
@@ -631,7 +759,8 @@ def verify(
             lon,
         )
 
-        sale_reasons = check_previous_sale(sql_events)
+        sale = get_sale_info(cursor, sql_events)
+        sale_reasons = check_after_sale(mongo_db, serial_no, sale, city, lat, lon)
 
         reasons.extend(continuity_reasons)
         reasons.extend(scan_reasons)
@@ -687,6 +816,7 @@ def verify(
             "verdict": verdict,
             "reasons": reasons,
             "route": route,
+            "sale": public_sale_info(sale),
         }
 
     finally:

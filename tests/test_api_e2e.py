@@ -214,7 +214,7 @@ def main() -> None:
     s, tampered_pack_ledger = request_json("GET", f"/api/ledger/packs/{demo_serial}")
     assert s == 200 and tampered_pack_ledger["ledger_status"] == "INTEGRITY_FAILED"
 
-    s, consumer_tampered = request_json("GET", f"/api/verify/{demo_serial}")
+    s, consumer_tampered = request_json("GET", f"/api/verify/{demo_serial}?city=Ahmedabad")
     assert s == 200 and consumer_tampered["verification"]["verdict"] == "FAKE"
     print(
         f"   OK: Tampering detected! affected_blocks={tamper_res['integrity']['affected_block_indices']}, "
@@ -230,18 +230,29 @@ def main() -> None:
     print("   OK: Tampering reverted and pack ledger status restored to SEALED.")
 
     print("12. Verifying consumer verification responses (genuine unsold pack, sold pack, unknown pack) ...")
-    s, v_genuine = request_json("GET", f"/api/verify/{unsold_serial}")
+    s, v_nocity = request_json("GET", f"/api/verify/{unsold_serial}")
+    assert s == 400 and v_nocity["error"]["code"] == "CITY_REQUIRED", f"Expected CITY_REQUIRED: {v_nocity}"
+
+    s, v_genuine = request_json("GET", f"/api/verify/{unsold_serial}?city=Ahmedabad")
     assert s == 200 and v_genuine["verification"]["verdict"] == "GENUINE", f"Expected GENUINE: {v_genuine}"
 
-    s, v_sold = request_json("GET", f"/api/verify/{demo_serial}")
+    # Retailer 23 is in Ahmedabad: the buyer checking there sees GENUINE and where it was sold
+    s, v_sold = request_json("GET", f"/api/verify/{demo_serial}?city=Ahmedabad")
     assert s == 200 and len(v_sold["timeline"]) == 6
     assert v_sold["ledger_verification"]["chain_and_hashes_valid"] is True
+    assert v_sold["verification"]["verdict"] == "GENUINE", f"Expected GENUINE for the buyer: {v_sold}"
+    assert v_sold["sale"] and v_sold["sale"]["seller_city"] == "Ahmedabad", v_sold.get("sale")
 
-    s, v_fake = request_json("GET", "/api/verify/DOESNOTEXIST99")
+    # The same Pack ID checked far away after the sale looks like a copy
+    s, v_far = request_json("GET", f"/api/verify/{demo_serial}?city=Kolkata")
+    assert s == 200 and v_far["verification"]["verdict"] == "SUSPICIOUS", f"Expected SUSPICIOUS far away: {v_far}"
+
+    s, v_fake = request_json("GET", "/api/verify/DOESNOTEXIST99?city=Ahmedabad")
     assert s == 200 and v_fake["verification"]["verdict"] == "FAKE"
     print(
         f"   OK: Consumer verify verdicts -> unsold={v_genuine['verification']['verdict']}, "
-        f"sold={v_sold['verification']['verdict']}, unknown={v_fake['verification']['verdict']}"
+        f"sold (Ahmedabad)={v_sold['verification']['verdict']}, sold (Kolkata)={v_far['verification']['verdict']}, "
+        f"unknown={v_fake['verification']['verdict']}"
     )
 
     # Clean up scan_logs for the two demo serials if DEMO_MODE=true is active

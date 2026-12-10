@@ -15,6 +15,7 @@ from ledger.verify import verify as run_core_verify
 router = APIRouter(prefix="/api/verify", tags=["Consumer Verification"])
 
 SERIAL_RE = re.compile(r"^[A-Z0-9]{4,20}$")
+CITY_RE = re.compile(r"^[A-Za-z][A-Za-z .'-]{1,59}$")
 
 LEDGER_REASON_PREFIXES = (
     "Serial has no MANUFACTURED",
@@ -39,6 +40,14 @@ def _execute_verification(serial_no: str, city: str | None = None) -> dict[str, 
             400,
             "INVALID_SERIAL_FORMAT",
             "Pack ID (serial_no) must be 4-20 uppercase letters or digits.",
+        )
+    # The city is required: a sold pack is judged by how far it is checked from where it was sold
+    city = (city or "").strip()
+    if not CITY_RE.match(city):
+        raise APIError(
+            400,
+            "CITY_REQUIRED",
+            "Choose the city where you are checking this pack.",
         )
 
     # Call ledger.verify.verify() directly without altering its return contract
@@ -186,14 +195,17 @@ def _execute_verification(serial_no: str, city: str | None = None) -> dict[str, 
         },
         "scan_info": {
             "total_scans_recorded": total_scans,
+            "checked_from_city": city,
         },
+        # Where and when the pack was sold, so the buyer can recognise their own purchase
+        "sale": serialize_row(raw["sale"]) if raw.get("sale") else None,
     }
 
 
 @router.get("/{serial_no}")
 def verify_pack_get(
     serial_no: str,
-    city: str | None = Query(None, description="Optional consumer city"),
+    city: str | None = Query(None, description="City where the consumer is checking the pack (required)"),
 ) -> dict[str, Any]:
     return _execute_verification(serial_no=serial_no, city=city)
 
