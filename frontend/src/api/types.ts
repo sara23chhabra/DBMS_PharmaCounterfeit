@@ -254,6 +254,7 @@ export interface LinkedParticipant {
   state: string | null;
   license_status: string | null;
 }
+export interface DistributorReference { distributor_id: number; linked_retailers: LinkedParticipant[] }
 export interface ManufacturerReference { manufacturer_id: number; drugs: DrugRef[]; linked_distributors: LinkedParticipant[] }
 export interface StockItem {
   serial_no: string;

@@ -15,13 +15,53 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { fmtDate, plural } from "@/lib/utils";
 import { Note, SectionTitle, SerialPicker, ShipmentReceiver, useOp } from "./common";
 
-/* ---------------- distributor (p_11): receive only ---------------- */
+/* ---------------- distributor (p_11): receive, then send on to its pharmacies ---------------- */
 export function DistributorWorkspace({ participantId }: { participantId: number | null }) {
+  const [tab, setTab] = useState("incoming");
+  return (
+    <Tabs id="dist" value={tab} onValueChange={setTab} items={[{ value: "incoming", label: "Incoming" }, { value: "send", label: "Send to pharmacy" }]}>
+      <TabPanel value="incoming">
+        <ShipmentReceiver list={opsApi.distributorIncoming} receive={opsApi.distributorReceive} toId={participantId}
+          emptyText="No shipment from a manufacturer is waiting. Dispatch one from the manufacturer workspace." />
+      </TabPanel>
+      <TabPanel value="send"><DistributorDispatch participantId={participantId} /></TabPanel>
+    </Tabs>
+  );
+}
+
+function DistributorDispatch({ participantId }: { participantId: number | null }) {
+  const ref = useQuery({ queryKey: [...qk.ops, "d-reference"], queryFn: opsApi.distributorReference });
+  const stock = useQuery({ queryKey: [...qk.ops, "d-own-stock"], queryFn: () => opsApi.distributorStock(200), refetchInterval: 4000, refetchIntervalInBackground: false });
+  const retailers = useMemo(() => [...(ref.data?.linked_retailers ?? [])].sort((a, b) => Number(b.participant_id === 23) - Number(a.participant_id === 23) || a.name.localeCompare(b.name)), [ref.data]);
+  const [to, setTo] = useState("");
+  const toId = to || retailers[0]?.participant_id?.toString() || "";
+  const items = stock.data?.items ?? [];
+  const [picked, setPicked] = useState<string[]>([]);
+  const op = useOp((v: { to: number; serials: string[] }) => opsApi.distributorDispatch({ to_participant_id: v.to, serials: v.serials }), {
+    success: (r) => `Shipment #${r.shipment_id}: ${plural(r.dispatched_count, "pack")} sent to the pharmacy`,
+    bounce: (r) => [participantId, r.to_participant],
+  });
+  if (ref.isLoading) return <Skeleton className="h-40" />;
   return (
     <div className="space-y-3">
-      <Note>A distributor account can only receive. Sending packs on to a pharmacy is done by the Operations Desk.</Note>
-      <ShipmentReceiver list={opsApi.distributorIncoming} receive={opsApi.distributorReceive} toId={participantId}
-        emptyText="No shipment from a manufacturer is waiting. Dispatch one from the manufacturer workspace." />
+      <Note>You can send only your own in-stock packs, and only to pharmacies you have a trading link with. MySQL checks both.</Note>
+      <div>
+        <label className="field-label">To pharmacy</label>
+        <Select value={toId} onValueChange={setTo} options={retailers.map((r) => ({ value: String(r.participant_id), label: r.name, hint: r.city ?? undefined }))}
+          placeholder={retailers.length ? undefined : "No linked pharmacy"} />
+      </div>
+      <ErrorBox error={ref.error || stock.error || op.error} />
+      {stock.isLoading ? <Skeleton className="h-32" /> : items.length === 0 ? (
+        <Empty title="Nothing in stock">Receive a shipment from a manufacturer first.</Empty>
+      ) : (
+        <SerialPicker serials={items.map((i) => i.serial_no)} picked={picked} setPicked={setPicked}
+          meta={(s) => { const it = items.find((i) => i.serial_no === s); return it ? `${it.brand_name}, ${it.batch_no}` : null; }} />
+      )}
+      {op.data && <Note tone="ok">Shipment #{op.data.shipment_id} dispatched. The pharmacy confirms receipt in its own workspace.</Note>}
+      <Button className="w-full" disabled={!picked.length || !toId} busy={op.isPending}
+        onClick={() => op.mutate({ to: Number(toId), serials: picked }, { onSuccess: () => setPicked([]) })}>
+        Dispatch {picked.length ? plural(picked.length, "pack") : "to pharmacy"}
+      </Button>
     </div>
   );
 }
@@ -184,7 +224,7 @@ function DeskDispatch({ graph }: { graph?: NetworkGraph }) {
   });
   return (
     <div className="space-y-3">
-      <Note>The distributor account cannot dispatch, so the desk sends packs from a distributor's stock to one of its pharmacies.</Note>
+      <Note>Distributors normally send their own packs from their workspace. The desk can also dispatch from any distributor's stock, as a backup.</Note>
       <div>
         <label className="field-label">From distributor</label>
         <Select value={fromId} onValueChange={(v) => { setFrom(v); setTo(""); setPicked([]); }}

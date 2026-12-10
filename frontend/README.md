@@ -48,7 +48,7 @@ session token lives in sessionStorage.
 4. **Logout**, then **Operations Desk** (`app`): **Approve batches**, approve it.
 5. **p_5 again**: **Generate packs**, then **Dispatch them** to Sagar Medical Agencies. The route on the graph turns tan and starts moving.
 6. **Sagar Medical Agencies** (`p_11`): open the shipment, untick a pack if you want to show a PARTIAL receipt, then **Confirm receipt**.
-7. **Operations Desk** (`app`): **Distributor to pharmacy**, tick a pack, dispatch it to Care Plus Chemists.
+7. Still as `p_11`: **Send to pharmacy**, tick a pack, dispatch it to Care Plus Chemists. (The Operations Desk can also do this from **Distributor to pharmacy**, as a backup.)
 8. **Care Plus Chemists** (`p_23`): confirm receipt, then **Stock and sales**, then **Sell**. Sell the same Pack ID again to show the counterfeit clone alert.
 9. **Ledger Explorer**: the pack's blocks appear as each step is sealed. Click a block for its hashes.
 10. **Consumer Verify**: check the Pack ID.

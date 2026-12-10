@@ -459,6 +459,68 @@ def distributor_receive_shipment(
     }
 
 
+@router.get("/distributor/reference")
+def distributor_reference(
+    session: SessionRecord = Depends(require_roles("role_distributor")),
+) -> dict[str, Any]:
+    """Pharmacies this distributor has a trading link to (its only allowed destinations)."""
+    with system_cursor(dictionary=True) as (_conn, cur):
+        cur.execute(
+            """
+            SELECT vl.link_id, p.participant_id, p.name, p.city, p.state, p.license_status
+            FROM v_link vl
+            JOIN participant p ON p.participant_id = vl.to_participant
+            WHERE vl.link_type = 'D_R' AND vl.from_participant = %s
+            ORDER BY p.name
+            """,
+            (session.participant_id,),
+        )
+        retailers = serialize_rows(cur.fetchall())
+    return {"distributor_id": session.participant_id, "linked_retailers": retailers}
+
+
+@router.get("/distributor/stock")
+def distributor_stock(
+    session: SessionRecord = Depends(require_roles("role_distributor")),
+    status: str | None = Query("IN_STOCK"),
+    limit: int = Query(200, ge=1, le=500),
+) -> dict[str, Any]:
+    return _my_stock_with_details(session, status, limit)
+
+
+@router.post("/distributor/shipments/dispatch")
+def distributor_dispatch(
+    payload: DispatchRequest,
+    background_tasks: BackgroundTasks,
+    session: SessionRecord = Depends(require_roles("role_distributor")),
+) -> dict[str, Any]:
+    # A distributor always ships from its own stock; dispatch_shipment also enforces this (NOT_YOUR_ACCOUNT)
+    from_id = session.participant_id
+    if payload.from_participant_id is not None and payload.from_participant_id != from_id:
+        raise APIError(403, "NOT_YOUR_ACCOUNT", "A distributor login can dispatch only its own packs.")
+    serials = _clean_serials(payload.serials)
+
+    with user_cursor(session.username, session.password, dictionary=True) as (conn, cur):
+        res = cur.callproc(
+            "dispatch_shipment",
+            [from_id, payload.to_participant_id, ",".join(serials), 0],
+        )
+        conn.commit()
+        shipment_id = int(_out_arg(res, 3))
+
+    schedule_ledger_seal(background_tasks)
+
+    return {
+        "shipment_id": shipment_id,
+        "from_participant": from_id,
+        "to_participant": payload.to_participant_id,
+        "dispatched_count": len(serials),
+        "serials": serials,
+        "status": "DISPATCHED",
+        "ledger_seal_scheduled": True,
+    }
+
+
 # Retailer workspace endpoints
 
 @router.get("/retailer/incoming-shipments")
@@ -512,6 +574,11 @@ def retailer_stock(
     status: str | None = Query("IN_STOCK"),
     limit: int = Query(100, ge=1, le=500),
 ) -> dict[str, Any]:
+    return _my_stock_with_details(session, status, limit)
+
+
+def _my_stock_with_details(session: SessionRecord, status: str | None, limit: int) -> dict[str, Any]:
+    """The caller's own packs from v_my_stock, with batch and medicine details added."""
     with user_cursor(session.username, session.password, dictionary=True) as (_conn, cur):
         sql = "SELECT serial_no, batch_id, current_owner, status FROM v_my_stock"
         params: list[Any] = []

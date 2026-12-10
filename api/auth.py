@@ -56,6 +56,8 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
     "role_distributor": [
         "view_incoming_shipments",
         "receive_shipment",
+        "view_stock",
+        "dispatch_shipment",
     ],
     "role_retailer": [
         "view_incoming_shipments",

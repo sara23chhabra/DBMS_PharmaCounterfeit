@@ -1,6 +1,6 @@
 import { get, post } from "./client";
 import type {
-  ApproveResponse, IncomingShipment, BatchRow, CreateBatchRequest, CreateBatchResponse, DispatchRequest, DispatchResponse,
+  ApproveResponse, DistributorReference, IncomingShipment, BatchRow, CreateBatchRequest, CreateBatchResponse, DispatchRequest, DispatchResponse,
   GeneratePacksResponse, ManufacturerReference, MaterialLot, Paged, ReceiveResponse, RecallResponse,
   SellResponse, StockItem,
 } from "./types";
@@ -18,6 +18,9 @@ export const opsApi = {
   distributorIncoming: () => get<Paged<IncomingShipment>>("/api/ops/distributor/incoming-shipments"),
   distributorShipment: (id: number) => get<IncomingShipment>(`/api/ops/distributor/incoming-shipments/${id}`),
   distributorReceive: (id: number, serials: string[]) => post<ReceiveResponse>(`/api/ops/distributor/shipments/${id}/receive`, { serials }),
+  distributorReference: () => get<DistributorReference>("/api/ops/distributor/reference"),
+  distributorStock: (limit = 200) => get<Paged<StockItem>>("/api/ops/distributor/stock", { status: "IN_STOCK", limit }),
+  distributorDispatch: (b: DispatchRequest) => post<DispatchResponse>("/api/ops/distributor/shipments/dispatch", b),
   // retailer (p_23)
   retailerIncoming: () => get<Paged<IncomingShipment>>("/api/ops/retailer/incoming-shipments"),
   retailerReceive: (id: number, serials: string[]) => post<ReceiveResponse>(`/api/ops/retailer/shipments/${id}/receive`, { serials }),
