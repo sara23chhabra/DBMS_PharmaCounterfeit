@@ -133,7 +133,7 @@ function Page() {
 
       <div className="relative flex min-h-[560px] flex-1">
         <div className="relative min-w-0 flex-1">
-          <Pattern className="bottom-0 left-0 h-[46%] w-[26%]" opacity={0.14} />
+          <Pattern className="inset-0" opacity={0.14} drift={4} />
           {graph.isLoading ? (
             <div className="grid h-full place-items-center"><Skeleton className="h-[60%] w-[80%]" /></div>
           ) : graph.isError ? (
